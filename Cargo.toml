@@ -1,0 +1,12 @@
+[package]
+name = "oray-ddns"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.99"
+flexi_logger = "0.31.2"
+hickory-resolver = "0.25.2"
+log = "0.4.28"
+reqwest = "0.12.23"
+tokio = { version = "1.47.1", features = ["full"] }
