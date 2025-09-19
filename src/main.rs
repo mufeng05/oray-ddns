@@ -63,7 +63,7 @@ async fn main() -> Result<()> {
         )
         .start()?;
 
-    info!("程序启动");
+    info!("[启动] 程序启动");
 
     let resolver = Resolver::builder_with_config(
         ResolverConfig::default(),
@@ -79,18 +79,17 @@ async fn main() -> Result<()> {
         Ok(ip) => match resolve_host(&resolver, HOST).await {
             Ok(dns_ips) => {
                 if !dns_ips.contains(&ip) {
-                    if let Err(e) = update_dns_record(&client, HOST, &ip).await {
-                        error!("启动检查更新失败: {:#}", e);
-                    } else {
-                        info!("启动检查更新已执行, DNS 更新到 {}", ip);
+                    match update_dns_record(&client, HOST, &ip).await {
+                        Ok(_) => info!("[启动] DNS 更新成功: {}", ip),
+                        Err(e) => error!("[启动] DNS 更新失败: {:#}", e),
                     }
                 } else {
-                    info!("启动检查: DNS 已是最新 {}", ip);
+                    info!("[启动] DNS 已是最新 {}", ip);
                 }
             }
-            Err(e) => error!("启动检查 DNS 解析失败: {:#}", e),
+            Err(e) => error!("[启动] DNS 解析失败: {:#}", e),
         },
-        Err(e) => error!("启动获取公网 IP 失败: {:#}", e),
+        Err(e) => error!("[启动] 获取公网 IP 失败: {:#}", e),
     }
 
     tokio::time::sleep(Duration::from_secs(CHECK_INTERVAL_SECS)).await;
@@ -102,12 +101,13 @@ async fn main() -> Result<()> {
         timer.tick().await;
 
         let mut need_update = false;
+        let mut forced = false;
 
         // 每周期获取 IP
         let current_ip = match fetch_current_ip(&client).await {
             Ok(ip) => ip,
             Err(e) => {
-                error!("获取公网 IP 失败: {:#}", e);
+                error!("[循环检查] 获取公网 IP 失败: {:#}", e);
                 sleep(Duration::from_secs(60)).await;
                 continue;
             }
@@ -118,23 +118,33 @@ async fn main() -> Result<()> {
             Ok(dns_ips) => {
                 if !dns_ips.contains(&current_ip) {
                     need_update = true;
+                    info!("[循环检查] 检测到 IP 变更，准备更新 DNS: {}", current_ip);
                 } else {
                     // info!("DNS 已是最新: {}", current_ip);
                 }
             }
-            Err(e) => error!("DNS 解析失败: {:#}", e),
+            Err(e) => error!("[循环检查] DNS 解析失败: {:#}", e),
         }
 
         // 每 1 小时强制更新一次
         if last_force.elapsed() >= Duration::from_secs(FORCE_INTERVAL_SECS) {
             need_update = true;
+            forced = true;
             last_force = Instant::now();
         }
 
         if need_update {
             match update_dns_record(&client, HOST, &current_ip).await {
-                Ok(_) => info!("DNS 更新成功: {}", current_ip),
-                Err(e) => error!("DNS 更新失败: {:#}", e),
+                Ok(_) => info!(
+                    "[循环检查] DNS 更新成功 [{}]: {}",
+                    if forced { "强制" } else { "检测" },
+                    current_ip
+                ),
+                Err(e) => error!(
+                    "[循环检查] DNS 更新失败 [{}]: {:#}",
+                    if forced { "强制" } else { "检测" },
+                    e
+                ),
             }
         }
     }
